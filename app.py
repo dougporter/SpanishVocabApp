@@ -320,6 +320,160 @@ def create_vocabulary_dataframe(word_counts, translations):
     
     return pd.DataFrame(data)
 
+def display_vocabulary_analysis(transcribed_text, nlp, difficulty_filter, uploaded_file=None, pasted_text=None, article_url=None):
+    """Display vocabulary analysis results for any input type"""
+    st.markdown('<div class="results-section">', unsafe_allow_html=True)
+    st.markdown('<h3 class="sub-header">📝 Text Content</h3>', unsafe_allow_html=True)
+    
+    # Display text content
+    if uploaded_file is not None:
+        st.text_area("Transcribed Text:", transcribed_text, height=200)
+    elif pasted_text:
+        st.text_area("Input Text:", transcribed_text, height=200)
+    else:  # Article URL
+        st.text_area("Extracted Article Text:", transcribed_text, height=200)
+    
+    # Process text for vocabulary
+    with st.spinner("Analyzing vocabulary and generating translations..."):
+        # Clean and lemmatize text
+        words = clean_and_lemmatize_text(transcribed_text, nlp)
+        
+        if words:
+            # Count word frequencies
+            word_counts = Counter(words)
+            
+            # Get English translations
+            translations = get_english_translations(set(words))
+            
+            # Create vocabulary DataFrame
+            vocab_df = create_vocabulary_dataframe(word_counts, translations)
+            
+            # Display vocabulary statistics
+            col1, col2, col3, col4 = st.columns(4)
+            with col1:
+                st.metric("Total Words", len(words))
+            with col2:
+                st.metric("Unique Words", len(word_counts))
+            with col3:
+                st.metric("Most Frequent", word_counts.most_common(1)[0][0] if word_counts else "N/A")
+            with col4:
+                st.metric("Average Frequency", f"{np.mean(list(word_counts.values())):.1f}")
+            
+            # Display vocabulary table
+            st.markdown('<h4 class="sub-header">📚 Vocabulary List</h4>', unsafe_allow_html=True)
+            
+            # Show difficulty level summary
+            st.markdown('<h5 class="sub-header">📊 Difficulty Level Summary</h5>', unsafe_allow_html=True)
+            
+            # Count difficulty levels
+            difficulty_counts = vocab_df['Difficulty Level'].value_counts()
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                beginner_count = difficulty_counts.get('🟢 Beginner', 0)
+                st.metric("🟢 Beginner", beginner_count)
+            
+            with col2:
+                intermediate_count = difficulty_counts.get('🟡 Intermediate', 0)
+                st.metric("🟡 Intermediate", intermediate_count)
+            
+            with col3:
+                advanced_count = difficulty_counts.get('🔴 Advanced', 0)
+                st.metric("🔴 Advanced", advanced_count)
+            
+            # Apply difficulty filter
+            if difficulty_filter:
+                filtered_vocab_df = vocab_df[vocab_df['Difficulty Level'].isin(difficulty_filter)]
+            else:
+                filtered_vocab_df = vocab_df
+            
+            # Create vocabulary table with hyperlinks and conjugation links for verbs
+            vocab_with_links = filtered_vocab_df.copy()
+            
+            def create_word_with_links(word):
+                # Base translation link
+                translation_link = f'<a href="https://www.wordreference.com/es/en/translation.asp?spen={word}" target="_blank">{word}</a>'
+                
+                # Check if it's a verb and add conjugation link
+                if is_spanish_verb(word, nlp):
+                    conjugation_link = f' <a href="https://www.wordreference.com/conj/esverbs.aspx?v={word}" target="_blank" class="conjugate-link">(conjugate)</a>'
+                    return translation_link + conjugation_link
+                else:
+                    return translation_link
+            
+            vocab_with_links['Spanish Word'] = vocab_with_links['Spanish Word'].apply(create_word_with_links)
+            
+            # Display as HTML with hyperlinks
+            html_table = vocab_with_links.to_html(escape=False, index=False, classes='vocab-table')
+            st.markdown(html_table, unsafe_allow_html=True)
+            
+            # Also show the original dataframe for reference
+            st.markdown('<h5>📋 Data for Export (without hyperlinks)</h5>', unsafe_allow_html=True)
+            st.dataframe(vocab_df, use_container_width=True)
+            
+            # Download options
+            col1, col2 = st.columns(2)
+            with col1:
+                csv = filtered_vocab_df.to_csv(index=False)
+                if uploaded_file:
+                    file_name = uploaded_file.name.split('.')[0]
+                elif pasted_text:
+                    file_name = "spanish_text"
+                else:  # Article URL
+                    # Extract domain and create a safe filename
+                    domain = urllib.parse.urlparse(article_url).netloc.replace('.', '_')
+                    file_name = f"article_{domain}"
+                st.download_button(
+                    label="📥 Download CSV",
+                    data=csv,
+                    file_name=f"spanish_vocabulary_{file_name}.csv",
+                    mime="text/csv"
+                )
+            
+            with col2:
+                # Create Excel file
+                excel_buffer = io.BytesIO()
+                with pd.ExcelWriter(excel_buffer, engine='openpyxl') as writer:
+                    filtered_vocab_df.to_excel(writer, sheet_name='Vocabulary', index=False)
+                
+                st.download_button(
+                    label="📥 Download Excel",
+                    data=excel_buffer.getvalue(),
+                    file_name=f"spanish_vocabulary_{file_name}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                )
+            
+            # Visualization
+            st.markdown('<h4 class="sub-header">📈 Frequency Analysis</h4>', unsafe_allow_html=True)
+            
+            # Top 20 words frequency chart
+            top_words = filtered_vocab_df.head(20)
+            fig = px.bar(
+                top_words,
+                x='Spanish Word',
+                y='Frequency',
+                title="Top 20 Most Frequent Words",
+                color='Frequency',
+                color_continuous_scale='viridis'
+            )
+            fig.update_layout(xaxis_tickangle=-45)
+            st.plotly_chart(fig, use_container_width=True)
+            
+            # Word length distribution
+            filtered_vocab_df['Word Length'] = filtered_vocab_df['Spanish Word'].str.len()
+            fig2 = px.histogram(
+                filtered_vocab_df,
+                x='Word Length',
+                title="Distribution of Word Lengths",
+                nbins=20
+            )
+            st.plotly_chart(fig2, use_container_width=True)
+            
+        else:
+            st.warning("No words found in the transcribed text.")
+    
+    st.markdown('</div>', unsafe_allow_html=True)
+
 def main():
     # Initialize session state for text analysis
     if 'analyze_text' not in st.session_state:
@@ -448,172 +602,23 @@ def main():
                         if not transcribed_text:
                             st.error("Failed to extract text from the article URL. Please check the URL and try again.")
                             return
+                
+                # Process the transcribed/extracted text for vocabulary analysis
+                if transcribed_text:
+                    display_vocabulary_analysis(transcribed_text, nlp, difficulty_filter, uploaded_file, pasted_text, article_url)
         elif pasted_text and st.session_state.get('analyze_text', False):
             # Handle text analysis from the sidebar button
             transcribed_text = pasted_text
             
             if transcribed_text:
-                st.markdown('<div class="results-section">', unsafe_allow_html=True)
-                st.markdown('<h3 class="sub-header">📝 Text Content</h3>', unsafe_allow_html=True)
+                display_vocabulary_analysis(transcribed_text, nlp, difficulty_filter, uploaded_file, pasted_text, article_url)
                 
-                # Display text content
-                if uploaded_file is not None:
-                    st.text_area("Transcribed Text:", transcribed_text, height=200)
-                elif pasted_text:
-                    st.text_area("Input Text:", transcribed_text, height=200)
-                else:  # Article URL
-                    st.text_area("Extracted Article Text:", transcribed_text, height=200)
-                
-                # Process text for vocabulary
-                with st.spinner("Analyzing vocabulary and generating translations..."):
-                        # Clean and lemmatize text
-                        words = clean_and_lemmatize_text(transcribed_text, nlp)
-                        
-                        if words:
-                            # Count word frequencies
-                            word_counts = Counter(words)
-                            
-                            # Get English translations
-                            translations = get_english_translations(set(words))
-                            
-                            # Create vocabulary DataFrame
-                            vocab_df = create_vocabulary_dataframe(word_counts, translations)
-                            
-                            # Display vocabulary statistics
-                            col1, col2, col3, col4 = st.columns(4)
-                            with col1:
-                                st.metric("Total Words", len(words))
-                            with col2:
-                                st.metric("Unique Words", len(word_counts))
-                            with col3:
-                                st.metric("Most Frequent", word_counts.most_common(1)[0][0] if word_counts else "N/A")
-                            with col4:
-                                st.metric("Average Frequency", f"{np.mean(list(word_counts.values())):.1f}")
-                            
-                            # Display vocabulary table
-                            st.markdown('<h4 class="sub-header">📚 Vocabulary List</h4>', unsafe_allow_html=True)
-                            
-                            # Show difficulty level summary
-                            st.markdown('<h5 class="sub-header">📊 Difficulty Level Summary</h5>', unsafe_allow_html=True)
-                            
-                            # Count difficulty levels
-                            difficulty_counts = vocab_df['Difficulty Level'].value_counts()
-                            col1, col2, col3 = st.columns(3)
-                            
-                            with col1:
-                                beginner_count = difficulty_counts.get('🟢 Beginner', 0)
-                                st.metric("🟢 Beginner", beginner_count)
-                            
-                            with col2:
-                                intermediate_count = difficulty_counts.get('🟡 Intermediate', 0)
-                                st.metric("🟡 Intermediate", intermediate_count)
-                            
-                            with col3:
-                                advanced_count = difficulty_counts.get('🔴 Advanced', 0)
-                                st.metric("🔴 Advanced", advanced_count)
-                            
-                            # Apply difficulty filter
-                            if difficulty_filter:
-                                filtered_vocab_df = vocab_df[vocab_df['Difficulty Level'].isin(difficulty_filter)]
-                            else:
-                                filtered_vocab_df = vocab_df
-                            
-                            # Create vocabulary table with hyperlinks and conjugation links for verbs
-                            vocab_with_links = filtered_vocab_df.copy()
-                            
-                            def create_word_with_links(word):
-                                # Base translation link
-                                translation_link = f'<a href="https://www.wordreference.com/es/en/translation.asp?spen={word}" target="_blank">{word}</a>'
-                                
-                                # Check if it's a verb and add conjugation link
-                                if is_spanish_verb(word, nlp):
-                                    conjugation_link = f' <a href="https://www.wordreference.com/conj/esverbs.aspx?v={word}" target="_blank" class="conjugate-link">(conjugate)</a>'
-                                    return translation_link + conjugation_link
-                                else:
-                                    return translation_link
-                            
-                            vocab_with_links['Spanish Word'] = vocab_with_links['Spanish Word'].apply(create_word_with_links)
-                            
-                            # Display as HTML with hyperlinks
-                            html_table = vocab_with_links.to_html(escape=False, index=False, classes='vocab-table')
-                            st.markdown(html_table, unsafe_allow_html=True)
-                            
-                            # Also show the original dataframe for reference
-                            st.markdown('<h5>📋 Data for Export (without hyperlinks)</h5>', unsafe_allow_html=True)
-                            st.dataframe(vocab_df, use_container_width=True)
-                            
-                            # Download options
-                            col1, col2 = st.columns(2)
-                            with col1:
-                                csv = filtered_vocab_df.to_csv(index=False)
-                                if uploaded_file:
-                                    file_name = uploaded_file.name.split('.')[0]
-                                elif pasted_text:
-                                    file_name = "spanish_text"
-                                else:  # Article URL
-                                    # Extract domain and create a safe filename
-                                    domain = urllib.parse.urlparse(article_url).netloc.replace('.', '_')
-                                    file_name = f"article_{domain}"
-                                st.download_button(
-                                    label="📥 Download CSV",
-                                    data=csv,
-                                    file_name=f"spanish_vocabulary_{file_name}.csv",
-                                    mime="text/csv"
-                                )
-                            
-                            with col2:
-                                # Create Excel file
-                                excel_buffer = io.BytesIO()
-                                with pd.ExcelWriter(excel_buffer, engine='openpyxl') as writer:
-                                    filtered_vocab_df.to_excel(writer, sheet_name='Vocabulary', index=False)
-                                
-                                st.download_button(
-                                    label="📥 Download Excel",
-                                    data=excel_buffer.getvalue(),
-                                    file_name=f"spanish_vocabulary_{file_name}.xlsx",
-                                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                                )
-                            
-                            # Visualization
-                            st.markdown('<h4 class="sub-header">📈 Frequency Analysis</h4>', unsafe_allow_html=True)
-                            
-                            # Top 20 words frequency chart
-                            top_words = filtered_vocab_df.head(20)
-                            fig = px.bar(
-                                top_words,
-                                x='Spanish Word',
-                                y='Frequency',
-                                title="Top 20 Most Frequent Words",
-                                color='Frequency',
-                                color_continuous_scale='viridis'
-                            )
-                            fig.update_layout(xaxis_tickangle=-45)
-                            st.plotly_chart(fig, use_container_width=True)
-                            
-                            # Word length distribution
-                            filtered_vocab_df['Word Length'] = filtered_vocab_df['Spanish Word'].str.len()
-                            fig2 = px.histogram(
-                                filtered_vocab_df,
-                                x='Word Length',
-                                title="Distribution of Word Lengths",
-                                nbins=20
-                            )
-                            st.plotly_chart(fig2, use_container_width=True)
-                            
-                        else:
-                            st.warning("No words found in the transcribed text.")
-                        
-                        # Add reset button for text analysis
-                        if pasted_text and st.session_state.get('analyze_text', False):
-                            st.markdown('<div style="margin-top: 2rem; text-align: center;">', unsafe_allow_html=True)
-                            if st.button("🔄 Analyze New Text", type="secondary", use_container_width=True):
-                                st.session_state.analyze_text = False
-                                st.rerun()
-                            st.markdown('</div>', unsafe_allow_html=True)
-                    
+                # Add reset button for text analysis
+                st.markdown('<div style="margin-top: 2rem; text-align: center;">', unsafe_allow_html=True)
+                if st.button("🔄 Analyze New Text", type="secondary", use_container_width=True):
+                    st.session_state.analyze_text = False
+                    st.rerun()
                 st.markdown('</div>', unsafe_allow_html=True)
-            else:
-                st.error("Failed to transcribe the audio file. Please try again with a different file.")
     
     else:
         # Show instructions when no file is uploaded

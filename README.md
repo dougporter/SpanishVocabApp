@@ -245,6 +245,8 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 ![Vocabulary Results](screenshots/vocabulary-results.png)
 *Comprehensive vocabulary list with difficulty levels, translations, and frequency analysis*
 
+The links in those results point here for example:  [quedar](https://www.wordreference.com/es/en/translation.asp?spen=quedar) ([conjugate](https://www.wordreference.com/conj/esverbs.aspx?v=quedar))
+
 ### Interactive Charts
 ![Interactive Charts](screenshots/interactive-charts.png)
 *Frequency analysis charts and word length distribution visualizations*
